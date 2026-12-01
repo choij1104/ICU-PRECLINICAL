@@ -5754,11 +5754,29 @@ function applyRemoteCells(cells){
   }
 }
 
+/* v6.0: ledger of edits sent but not yet confirmed by the server.
+   Each entry keeps the room timestamp the edit was based on (base). On the next
+   join, if the room still has that same timestamp (nobody changed the cell
+   since), this edit is re-sent; if someone changed it, the room wins and the
+   edit is kept on the device as a replaced value. No device clock is used. */
+function _unsentLoad(){ try{ return JSON.parse(localStorage.getItem(roomKey('auravyx_unsent'))||'{}'); }catch(e){ return {}; } }
+function _unsentSave(m){ try{ localStorage.setItem(roomKey('auravyx_unsent'), JSON.stringify(m)); }catch(e){ console.error('unsent save', e); } }
+Sync._inflight=[];
+function syncWaitSent(ms){
+  var list=(Sync._inflight||[]).slice();
+  return Promise.race([ Promise.all(list).catch(function(){}), new Promise(function(r){ setTimeout(r, ms||3000); }) ]);
+}
+window.syncWaitSent=syncWaitSent;
+
 /* push local changes up as individual cells (called from autosave) */
 function roomIsLocked(room){ return AURAVYX_BETA && room==='live'; }
 window.roomIsLocked=roomIsLocked;
 function syncPush(){
   if(!Sync.on || Sync.applying || !Sync.cellsRef) return;
+  // v6.0: never send before the whole room is loaded and merged. Before that,
+  // this device cannot tell its own new edits from an old stored copy, and an
+  // old copy must never overwrite a teammate's newer value.
+  if(!Sync.ready) return;
   if(Sync.readOnly){
     // view only: nothing is ever sent. Tell the user once per minute if they typed.
     try{ var d0=csDiff(Sync.shadow, csFlatten(collectSession()));
@@ -5785,14 +5803,21 @@ function syncPush(){
       updates[csEncKey(dp)]={p:dp, v:null, del:true, t:firebase.database.ServerValue.TIMESTAMP, by:me, nm:nm};
     }
     Sync.shadow=cur;
-    Sync.cellsRef.update(updates).catch(function(e){ console.error('cell push failed', e); });
+    // remember every edit until the server confirms it
+    var led=_unsentLoad(), tag=Date.now()+'-'+Math.random().toString(36).slice(2,6);
+    Object.keys(updates).forEach(function(k){ var u=updates[k]; led[u.p]={v:(u.del?null:u.v), del:!!u.del, base:(Sync.appliedT[u.p]||0), tag:tag}; });
+    _unsentSave(led);
+    var pr=Sync.cellsRef.update(updates).then(function(){
+      var l2=_unsentLoad(); Object.keys(updates).forEach(function(k){ var p2=updates[k].p; if(l2[p2] && l2[p2].tag===tag) delete l2[p2]; }); _unsentSave(l2);
+    }).catch(function(e){ console.error('cell push failed', e); });
+    Sync._inflight.push(pr); pr.then(function(){ Sync._inflight=Sync._inflight.filter(function(x){ return x!==pr; }); });
   }catch(e){ console.error('syncPush', e); }
 }
 
 /* push any local cells the room is missing or that are locally newer.
    Runs on join and on every reconnect so offline edits are never lost. */
 function syncReconcile(remoteAll){
-  if(!Sync.cellsRef || Sync.readOnly) return;
+  if(!Sync.cellsRef || Sync.readOnly || !Sync.ready) return;
   var doPush=function(remoteByPath){
     var cur=csFlatten(collectSession());
     var updates={}, me=Sync.deviceId(), nm=Sync.name||me;
@@ -5807,8 +5832,13 @@ function syncReconcile(remoteAll){
         updates[csEncKey(p)]={p:p, v:(cur[p]===undefined?null:cur[p]), t:firebase.database.ServerValue.TIMESTAMP, by:me, nm:nm};
       }
     }
-    Sync.shadow=cur;
+    // v6.0: mark ONLY the cells actually sent here as sent. Marking the whole
+    // device copy (old behaviour) silently swallowed edits typed just before a
+    // reconnect: they were treated as sent and never reached the room.
+    Object.keys(updates).forEach(function(k){ var u=updates[k]; Sync.shadow[u.p]=u.v; });
     if(Object.keys(updates).length) Sync.cellsRef.update(updates).catch(function(e){ console.error('reconcile push', e); });
+    // anything else that differs (e.g. edits typed while offline) goes out through the normal path
+    try{ setTimeout(function(){ if(Sync.on && Sync.ready) syncPush(); }, 0); }catch(e){}
   };
   var toMap=function(all){
     var m={}; var vals=all?Object.keys(all):[];
@@ -5851,8 +5881,10 @@ function syncJoinTeam(room, name, opts){
   }
   if(room!==ROOM_BOOT){
     // different room -> open it with its own local copy (never carry this
-    // room's data across). Save first, then reload into the other room.
+    // room's data across). Save first, send what is pending, then reload.
+    try{ if(Sync.on && Sync.ready) syncPush(); }catch(e){}
     try{ localStorage.setItem(SAVE_KEY, JSON.stringify(collectSession())); }catch(e){}
+    var _go=function(){
     try{
       localStorage.setItem(devKey('swineicu_syncroom'), room);
       localStorage.setItem(devKey('swineicu_syncon'),'1');
@@ -5860,6 +5892,17 @@ function syncJoinTeam(room, name, opts){
       if(opts&&opts.role) localStorage.setItem(devKey('auravyx_role_'+room), opts.role);
     }catch(e){}
     location.href=location.pathname+'?room='+encodeURIComponent(room);
+    };
+    var _savedName=Sync.name;
+    syncWaitSent(3000).then(function(){
+      try{
+        localStorage.setItem(devKey('swineicu_syncroom'), room);
+        localStorage.setItem(devKey('swineicu_syncon'),'1');
+        localStorage.setItem(devKey('swineicu_username'), _savedName);
+        if(opts&&opts.role) localStorage.setItem(devKey('auravyx_role_'+room), opts.role);
+      }catch(e){}
+      _go();
+    });
     return;
   }
   if(opts&&opts.role){ Sync.role=opts.role; try{ localStorage.setItem(devKey('auravyx_role_'+room), opts.role); }catch(e){} }
@@ -5872,13 +5915,94 @@ function syncJoinTeam(room, name, opts){
   }catch(e){}
   Sync.shadow={}; Sync.appliedT={}; Sync.localT={};
   Sync.cellsRef=Sync.db.ref('sessions/'+room+'/cells');
-  attachCellListener();          // child_added seeds every existing cell into local
-  syncReconcile();               // then push whatever the room is missing from this device (skipped when view only)
+  syncInitialLoad();             // v6.0: load + merge the whole room before anything is sent
   presenceStart();               // announce myself + watch who else is here
   try{ roomMetaStart(); }catch(e){ console.error('room meta', e); }
   applyRoleUI(); renderSyncStatus(); try{ renderRoomBar(); }catch(e){}
   toast(Sync.readOnly ? ('Opened room "'+room+'" - VIEW ONLY') : ('Joined team room "'+room+'" - everyone here writes and sees live'));
 }
+
+/* v6.0: safe join.
+   1. Sync.ready=false: syncPush/syncReconcile send nothing; the screen is locked.
+   2. Read the WHOLE room once.
+   3. Before merging, keep this device's copy (and every value the room will
+      replace) on the device, so nothing typed here is ever lost.
+   4. Merge: the room wins for every cell it already has.
+   5. Send only cells the room has never had (never re-sends deleted ones).
+   6. Then listen for live changes and unlock. */
+function _roomLoadingUI(on, msg){
+  var el=document.getElementById('roomLoading');
+  if(on){
+    if(!el){ el=document.createElement('div'); el.id='roomLoading'; el.className='rpOverlay'; el.style.alignItems='center'; document.body.appendChild(el); }
+    el.innerHTML='<div class="rpBox" style="text-align:center"><b>Loading room "'+_escR(Sync.room)+'"...</b><div class="hint" style="margin-top:8px">'+_escR(msg||'Nothing is sent until the whole room has arrived.')+'</div></div>';
+    el.style.display='flex';
+  } else if(el){ el.style.display='none'; }
+}
+function syncInitialLoad(){
+  Sync.ready=false;
+  // what this device holds when loading starts; anything that changes before the
+  // load finishes was typed (or read from a photo) by the user and must be sent
+  try{ Sync._loadBase=csFlatten(collectSession()); }catch(e){ Sync._loadBase={}; }
+  var room=Sync.room, ref=Sync.cellsRef, myGen=(Sync._loadGen=(Sync._loadGen||0)+1);
+  _roomLoadingUI(true);
+  ref.once('value').then(function(snap){
+    if(myGen!==Sync._loadGen || ref!==Sync.cellsRef) return;      // left or switched meanwhile
+    var all=snap.val()||{};
+    var arr=[]; Object.keys(all).forEach(function(k){ var n=all[k]; if(n&&n.p) arr.push({p:n.p, v:n.v, t:n.t||0, del:!!n.del, by:n.by, nm:n.nm}); });
+    // keep this device's copy and the values the room is about to replace
+    try{
+      var local=csFlatten(collectSession()), replaced=[];
+      arr.forEach(function(c){ if(local[c.p]!==undefined && (c.del || local[c.p]!==c.v)) replaced.push({p:c.p, deviceValue:local[c.p], roomValue:c.del?'(deleted in room)':c.v, roomBy:c.nm||c.by||'', roomAt:c.t}); });
+      if(replaced.length){
+        localStorage.setItem(roomKey('auravyx_prejoin_copy'), JSON.stringify({at:Date.now(), session:collectSession()}));
+        localStorage.setItem(roomKey('auravyx_prejoin_replaced'), JSON.stringify({at:Date.now(), items:replaced.slice(0,5000)}));
+        console.warn('Room values replaced '+replaced.length+' older value(s) on this device; device copy kept under auravyx_prejoin_copy');
+      }
+      Sync.lastJoinReplaced=replaced.length;
+    }catch(e){ console.error('prejoin copy', e); }
+    // edits this device sent earlier but never saw confirmed
+    var led=_unsentLoad(), resend={}, roomByPath={};
+    arr.forEach(function(c){ roomByPath[c.p]=c; });
+    Object.keys(led).forEach(function(pth){
+      var e=led[pth], r=roomByPath[pth];
+      var roomT=r?r.t:0;
+      if(r && !r.del && !e.del && r.v===e.v){ return; }                 // already arrived
+      if(roomT===(e.base||0) || (!r && !(e.base))){ resend[pth]=e; }    // nobody changed it since -> our edit stands
+    });
+    // edits made on this device while the room was loading
+    try{
+      var pre=csFlatten(collectSession()), base=Sync._loadBase||{};
+      Object.keys(pre).forEach(function(pth){ if(pre[pth]!==base[pth]) resend[pth]={v:pre[pth], del:false}; });
+      Object.keys(base).forEach(function(pth){ if(!(pth in pre)) resend[pth]={v:null, del:true}; });
+    }catch(e){ console.error('load-time edits', e); }
+    applyRemoteCells(arr);                 // room wins for every cell it has ...
+    var rk=Object.keys(resend);
+    if(rk.length){                         // ... except our own unconfirmed edits that nobody else touched
+      var sess=liveSession(); Sync.applying=true;
+      rk.forEach(function(pth){ var e=resend[pth]; csApplyCell(sess, pth, e.v, e.del); });
+      App.runStart=sess.runStart; App.runEnd=sess.runEnd; Sync.applying=false;
+      try{ localStorage.setItem(SAVE_KEY, JSON.stringify(collectSession())); syncRenderAll(); }catch(e){}
+    }
+    _unsentSave({});
+    Sync.ready=true;
+    syncReconcile(all);                    // push only cells the room has never seen (no-op when view only)
+    Sync.shadow=csFlatten(collectSession());
+    if(rk.length && !Sync.readOnly){       // re-send our unconfirmed edits (they now win over the unchanged room cells)
+      rk.forEach(function(pth){ delete Sync.shadow[pth]; });
+      syncPush();
+    }
+    attachCellListener();                  // live changes from now on (already-applied cells are skipped by timestamp)
+    _roomLoadingUI(false);
+    renderSyncStatus();
+    if(Sync.lastJoinReplaced) toast('Room loaded. '+Sync.lastJoinReplaced+' older value(s) on this device were replaced by the room (kept on this device).');
+  }).catch(function(e){
+    if(myGen!==Sync._loadGen) return;
+    console.error('room load', e);
+    _roomLoadingUI(true, 'Could not reach the room. Retrying... Nothing is sent meanwhile.');
+    setTimeout(function(){ if(Sync.on && myGen===Sync._loadGen) syncInitialLoad(); }, 5000);
+  });
+}
+window.syncInitialLoad=syncInitialLoad;
 
 /* ---------- LIVE PRESENCE: who is in the room right now ---------- */
 function presColor(s){
@@ -5955,7 +6079,8 @@ function syncSetRoomThen(role){ syncClaimWriter(); }
 
 function syncLeave(){
   if(Sync.cellsRef){ try{ Sync.cellsRef.off(); }catch(e){} Sync.cellsRef=null; }
-  Sync.on=false;
+  Sync.on=false; Sync.ready=false; Sync._loadGen=(Sync._loadGen||0)+1;
+  try{ _roomLoadingUI(false); }catch(e){}
   presenceStop();
   try{ localStorage.setItem(devKey('swineicu_syncon'),'0'); }catch(e){}
   applyRoleUI(); renderSyncStatus();
@@ -6287,7 +6412,12 @@ function autosave(){
   if(_bootLoading) return;      // never save the blank startup state over real data
   normalizeTemps();
   clearTimeout(_saveTimer);
-  _saveTimer=setTimeout(()=>{
+  autosave._pending=true;
+  _saveTimer=setTimeout(_doAutosave, 400);
+}
+/* v6.0: the save itself, so it can also run at once when the page is closing */
+function _doAutosave(){
+    autosave._pending=false;
     try{
       const cur=collectSession();
       const payload=JSON.stringify(cur);
@@ -6318,9 +6448,14 @@ function autosave(){
       const el=$('#saveStatus');
       if(el){ el.textContent='autosave failed - use Save file'; el.style.color='var(--alarm)'; }
     }
-  }, 400);
 }
 window.autosave = autosave;
+/* v6.0: an edit typed less than 0.4 s before closing or reloading the page was
+   lost. Save (and queue for the room) at once when the page is hidden or left. */
+function _flushAutosave(){ if(autosave._pending){ clearTimeout(_saveTimer); try{ _doAutosave(); }catch(e){} } }
+window.addEventListener('pagehide', _flushAutosave);
+window.addEventListener('beforeunload', _flushAutosave);
+document.addEventListener('visibilitychange', function(){ if(document.visibilityState==='hidden') _flushAutosave(); });
 
 function restoreSession(){
   let raw=null;
