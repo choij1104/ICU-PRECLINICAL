@@ -506,6 +506,47 @@
   #trendCharts .tchart .tbigBtn{margin-left:4px}
   .tplot .xhl{pointer-events:none}
   .tplot .xhit{fill:transparent;cursor:crosshair}
+
+  /* ===== v6.0: easy run clock (stopwatch) ===== */
+  .runclock{font-size:calc(13px*var(--ts));gap:9px;cursor:pointer;padding:6px 12px;border-radius:10px;
+    border:1px solid rgba(255,255,255,.28);background:rgba(255,255,255,.08)}
+  .runclock b{font-size:calc(20px*var(--ts));letter-spacing:.5px}
+  .runclock.sw-idle b{color:#cbd5e1}
+  .runclock.sw-run{border-color:#4FD1C5;background:rgba(79,209,197,.16)}
+  .runclock.sw-run b{color:#fff}
+  .runclock.sw-stop{border-color:#E8B44C;background:rgba(232,180,76,.18)}
+  .runclock.sw-stop b{color:#FDE68A}
+  #runStopBtn,#runResetBtn{display:none!important}
+  .swPanel{position:fixed;inset:0;background:rgba(10,18,30,.6);z-index:210;display:none;align-items:flex-start;justify-content:center;padding:24px 10px;overflow:auto}
+  .swPanel *{box-sizing:border-box}
+  .swRow>*,.swNote>*{min-width:0}
+  .swBox{background:var(--panel);color:var(--ink);border-radius:14px;width:min(720px,100%);max-width:100%;padding:18px 18px 22px;box-shadow:0 14px 44px rgba(0,0,0,.4)}
+  .swHead{display:flex;justify-content:space-between;align-items:center;gap:10px}
+  .swHead b{font-size:18px}
+  .swBig{font-family:var(--mono);font-size:clamp(44px,11vw,72px);font-weight:700;text-align:center;margin:10px 0 2px;letter-spacing:1px}
+  .swSub{text-align:center;color:var(--ink-dim);font-size:15px;margin-bottom:14px}
+  .swRow{display:flex;gap:10px;flex-wrap:wrap;margin:8px 0}
+  .swBtn{flex:1 1 160px;min-height:58px;font-size:18px;font-weight:700;border-radius:12px;border:2px solid var(--line-strong);background:var(--panel-2);color:var(--ink);cursor:pointer}
+  .swBtn.go{background:#0B7266;border-color:#0B7266;color:#fff}
+  .swBtn.stop{background:#B45309;border-color:#B45309;color:#fff}
+  .swBtn.warn{background:transparent;border-color:var(--alarm);color:var(--alarm);font-size:15px;min-height:48px}
+  .swBtn:disabled{opacity:.45;cursor:not-allowed}
+  .swTime{font-size:20px;padding:10px;border-radius:10px;border:2px solid var(--line-strong);min-height:58px;flex:1 1 120px;width:100%}
+  @media(max-width:520px){ .swBox{padding:14px 12px 18px} .swBtn{flex:1 1 100%;font-size:17px} .swRow input.swTime{flex:1 1 100%} .swMarks{grid-template-columns:1fr 1fr} .swItem{font-size:15px;gap:6px} .swItem .t,.swItem .e{min-width:70px;font-size:13px} }
+  .swSec{margin-top:18px;padding-top:12px;border-top:2px solid var(--line-strong)}
+  .swSec h3{margin:0 0 4px;font-size:16px}
+  .swMarks{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:8px}
+  .swMark{min-height:56px;font-size:15px;font-weight:600;border-radius:10px;border:2px solid #9AD9CF;background:var(--trace-soft);color:#0B4F47;cursor:pointer;padding:6px 8px;line-height:1.2}
+  .swMark:disabled{opacity:.45;cursor:not-allowed}
+  .swNote{display:flex;gap:8px;margin-top:8px}
+  .swNote input{flex:1;font-size:17px;padding:10px;border-radius:10px;border:2px solid var(--line-strong);min-height:52px}
+  .swUndo{display:none;align-items:center;gap:10px;margin-top:10px;padding:10px 12px;border-radius:10px;background:var(--amber-soft);font-size:15px}
+  .swList{margin-top:8px}
+  .swItem{display:flex;gap:10px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line);font-size:16px}
+  .swItem .t{font-family:var(--mono);min-width:86px;color:var(--ink-dim)}
+  .swItem .e{font-family:var(--mono);min-width:86px;font-weight:700}
+  .swItem .l{flex:1}
+  .swItem button{min-width:44px;min-height:40px;border-radius:8px;border:1px solid var(--line-strong);background:transparent;cursor:pointer;font-size:16px}
 </style>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
@@ -531,7 +572,7 @@
       <span class="dot"></span>
       Auravyx Preclinical <small>Current &middot; v6.0 beta</small>
     </div>
-    <div class="runclock" id="runclock" title="Elapsed since the animal went on the table. Tap to set the start time.">RUN&nbsp;TIME <b id="runtime">&mdash;</b><button id="runStopBtn" title="Stop the run clock (freezes elapsed - tap RUN TIME to resume)" style="display:none;margin-left:7px;width:28px;height:28px;border-radius:5px;border:1px solid rgba(255,255,255,.35);background:rgba(255,255,255,.1);color:#fff;font-size:12px;line-height:1;cursor:pointer">&#9632;</button><button id="runResetBtn" title="Reset the run clock for a new animal" style="display:none;margin-left:5px;width:28px;height:28px;border-radius:5px;border:1px solid rgba(255,255,255,.35);background:rgba(255,255,255,.1);color:#fff;font-size:13px;line-height:1;cursor:pointer">&#8635;</button></div>
+    <div class="runclock" id="runclock" title="Run clock - tap to open the stopwatch">&#9201;&nbsp;RUN <b id="runtime">&mdash;</b><button id="runStopBtn" title="Stop the run clock (freezes elapsed - tap RUN TIME to resume)" style="display:none;margin-left:7px;width:28px;height:28px;border-radius:5px;border:1px solid rgba(255,255,255,.35);background:rgba(255,255,255,.1);color:#fff;font-size:12px;line-height:1;cursor:pointer">&#9632;</button><button id="runResetBtn" title="Reset the run clock for a new animal" style="display:none;margin-left:5px;width:28px;height:28px;border-radius:5px;border:1px solid rgba(255,255,255,.35);background:rgba(255,255,255,.1);color:#fff;font-size:13px;line-height:1;cursor:pointer">&#8635;</button></div>
     <input type="file" id="uploadPhotoFile" class="hidden-file" accept="image/*">
     <div class="conn" id="conn">
       <span class="led"></span>
@@ -7226,6 +7267,8 @@ setInterval(()=>{
     _dm!=null ? '\u2020 '+fmtClock(_dm*60000)
     : (App.runStart&&App.runEnd) ? '\u25A0 '+fmtClock(App.runEnd-App.runStart)
     : App.runStart ? fmtClock(Date.now()-App.runStart) : '-';
+  const _rc=document.getElementById('runclock');
+  if(_rc){ _rc.classList.toggle('sw-idle', !App.runStart); _rc.classList.toggle('sw-run', !!App.runStart && !App.runEnd && _dm==null); _rc.classList.toggle('sw-stop', !!App.runStart && (!!App.runEnd || _dm!=null)); }
   const stopBtn=document.getElementById('runStopBtn');
   if(stopBtn) stopBtn.style.display =
     (App.runStart && !App.runEnd && _dm==null && !document.body.classList.contains('reader-mode')) ? 'inline-block' : 'none';
@@ -7255,61 +7298,8 @@ setInterval(()=>{
   const rc=document.getElementById('runclock');
   if(!rc) return;
   rc.style.cursor='pointer';
-  rc.title='Elapsed since the animal went on the table. Tap to set the start time (when prep/cannulation began). Starts by itself at the first capture if never set.';
-  rc.addEventListener('click',()=>{
-    if(document.body.classList.contains('reader-mode')) return;
-    // reset the run clock back to not-started (for a new animal). Already-saved
-    // rows keep the elapsed value they were stamped with, so this only clears
-    // the live clock - it never changes the record.
-    const doReset=()=>{
-      App.runStart=null; App.runEnd=null;
-      if(window.logEvent) logEvent('run-reset',{});
-      if(window.autosave) autosave();
-      toast('Run clock reset - tap RUN TIME to start it for the new animal');
-    };
-    // stopped clock: tapping offers to resume, or reset for a new animal
-    if(App.runStart && App.runEnd){
-      const ans=prompt('Run clock is STOPPED at '+fmtClock(App.runEnd-App.runStart)+'.\n\n'
-        +'Type  R  = resume (elapsed keeps counting)\n'
-        +'Type  X  = reset for a NEW ANIMAL (clears the clock)\n\n'
-        +'Cancel to leave it stopped.');
-      if(ans===null) return;
-      const a=String(ans).trim().toLowerCase();
-      if(a==='r'){
-        App.runEnd=null;
-        if(window.logEvent) logEvent('run-resume',{});
-        if(window.autosave) autosave();
-        toast('Run clock resumed');
-      } else if(a==='x'){
-        doReset();
-      }
-      return;
-    }
-    const cur=App.runStart?new Date(App.runStart):null;
-    const def=cur?String(cur.getHours()).padStart(2,'0')+String(cur.getMinutes()).padStart(2,'0'):'';
-    const v=prompt('Animal on table - start time, 24h HHMM (e.g., 0930).\nLeave blank to start NOW.'
-      +(App.runStart?'\nType  X  to RESET for a new animal (clears the clock).':'')
-      +(cur?'\nCurrent start: '+def:''), def);
-    if(v===null) return;
-    let t=Date.now();
-    const s=String(v).trim();
-    if(s.toLowerCase()==='x'){ doReset(); return; }
-    if(s!==''){
-      const m=s.match(/^(\d{1,2}):?(\d{2})$/);
-      if(!m){ toast('Time not understood - use HHMM like 0930'); return; }
-      const hh=+m[1], mm=+m[2];
-      if(hh>23||mm>59){ toast('Time not understood - use HHMM like 0930'); return; }
-      const d=new Date(); d.setHours(hh,mm,0,0);
-      // typed time is later than now -> they mean before midnight, use yesterday
-      if(d.getTime()>Date.now()+60000) d.setDate(d.getDate()-1);
-      t=d.getTime();
-    }
-    App.runStart=t;
-    if(window.logEvent) logEvent('on-table',{at:new Date(t).toTimeString().slice(0,5)});
-    if(window.autosave) autosave();
-    const hhmm=new Date(t).toTimeString().slice(0,5);
-    toast('On table at '+hhmm+' - run clock now counts from prep start');
-  });
+  rc.title='Run clock - tap to open the stopwatch';
+  rc.addEventListener('click',()=>{ if(window.openRunPanel) openRunPanel(); });
   const sb=document.getElementById('runStopBtn');
   if(sb) sb.addEventListener('click',e=>{
     e.stopPropagation();   // must not open the start-time prompt underneath
@@ -7336,6 +7326,124 @@ setInterval(()=>{
     toast('Run clock reset - tap RUN TIME to start it for the new animal');
   });
 })();
+
+/* ── v6.0 Stopwatch panel ─────────────────────────────────────────────
+   Big buttons, no typing: start now / start at a picked time / stop /
+   resume / reset for a new animal. Event marks record clock time and
+   elapsed time on the active animal (a.marks, keyed by a unique id so two
+   people marking at once never overwrite each other). Shared with the
+   room like any other data. */
+function swActive(){ return (App.animals||[]).find(a=>a.id===App.activeAnimal && !a._demo) || null; }
+function swCanEdit(){ return !document.body.classList.contains('reader-mode') && !(window.Sync && Sync.on && Sync.readOnly); }
+function swElapsedMs(){ if(!App.runStart) return null; return (App.runEnd||Date.now())-App.runStart; }
+function swHHMMSS(d){ return d.toTimeString().slice(0,8); }
+function swEsc(x){ return String(x==null?'':x).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+const SW_DEFAULT_MARKS=['Hemorrhage start','Hemorrhage end','Treatment given','REBOA inflated','REBOA deflated','Blood started','Blood finished','Drug given'];
+function swMarkLabels(){
+  const out=[]; const seen=new Set();
+  const add=t=>{ t=String(t||'').replace(/\s+/g,' ').trim(); if(!t) return; if(t.length>42) t=t.slice(0,40)+'...'; const k=t.toLowerCase(); if(seen.has(k)) return; seen.add(k); out.push(t); };
+  try{ ((App.protocol&&App.protocol.events)||[]).forEach(e=>add(e&&e.text)); }catch(e){}
+  SW_DEFAULT_MARKS.forEach(add);
+  return out.slice(0,16);
+}
+function swMarksSorted(a){ const m=(a&&a.marks)||{}; return Object.keys(m).map(k=>Object.assign({id:k},m[k])).filter(x=>x&&x.at).sort((x,y)=>String(x.at)<String(y.at)?-1:1); }
+let _swUndo=null, _swTimer=null;
+function openRunPanel(){
+  let ov=document.getElementById('swPanel');
+  if(!ov){
+    ov=document.createElement('div'); ov.id='swPanel'; ov.className='swPanel'; document.body.appendChild(ov);
+    ov.addEventListener('click',e=>{ if(e.target===ov) closeRunPanel(); });
+  }
+  ov.style.display='flex';
+  swRender(true);
+  clearInterval(_swTimer); _swTimer=setInterval(()=>swRender(false), 1000);
+}
+function closeRunPanel(){ const ov=document.getElementById('swPanel'); if(ov) ov.style.display='none'; clearInterval(_swTimer); _swTimer=null; }
+function swRender(full){
+  const ov=document.getElementById('swPanel'); if(!ov || ov.style.display==='none') return;
+  const el=swElapsedMs();
+  const state=!App.runStart?'idle':(App.runEnd?'stop':'run');
+  if(!full){
+    const big=document.getElementById('swBig'); if(big) big.textContent=el==null?'00:00:00':fmtClock(el);
+    const u=document.getElementById('swUndoLeft'); if(u&&_swUndo){ const left=Math.max(0,Math.ceil((_swUndo.until-Date.now())/1000)); u.textContent=left; if(!left) swClearUndo(); }
+    return;
+  }
+  const can=swCanEdit(); const dis=can?'':'disabled';
+  const a=swActive();
+  const startTxt=App.runStart?('On table / started '+new Date(App.runStart).toTimeString().slice(0,5)):'Not started';
+  const stateTxt={idle:'Waiting', run:'Running', stop:'Stopped'}[state];
+  const now=new Date(); const nowHHMM=String(now.getHours()).padStart(2,'0')+':'+String(now.getMinutes()).padStart(2,'0');
+  let ctl='';
+  if(state==='idle') ctl='<div class="swRow"><button class="swBtn go" '+dis+' onclick="swStartNow()">&#9654; Start now</button></div>'+
+      '<div class="swRow"><input class="swTime" type="time" id="swAt" value="'+nowHHMM+'"><button class="swBtn" '+dis+' onclick="swStartAt()">Start at this time</button></div>';
+  if(state==='run') ctl='<div class="swRow"><button class="swBtn stop" '+dis+' onclick="swStop()">&#9632; Stop</button></div>'+
+      '<div class="swRow"><input class="swTime" type="time" id="swAt" value="'+new Date(App.runStart).toTimeString().slice(0,5)+'"><button class="swBtn" '+dis+' onclick="swStartAt(true)">Change start time</button></div>';
+  if(state==='stop') ctl='<div class="swRow"><button class="swBtn go" '+dis+' onclick="swResume()">&#9654; Resume</button></div>';
+  const labels=swMarkLabels();
+  const marks=a?swMarksSorted(a):[];
+  const list=marks.length?marks.slice().reverse().map(m=>'<div class="swItem"><span class="t">'+swEsc(m.clock||'')+'</span><span class="e">'+(m.runMs!=null?'+'+fmtClock(m.runMs):'')+'</span><span class="l">'+swEsc(m.label)+(m.by?' <span style="color:var(--ink-faint);font-size:13px">'+swEsc(m.by)+'</span>':'')+'</span>'+(can?'<button title="Delete this mark" onclick="swDeleteMark(\''+swEsc(m.id)+'\')">&#10005;</button>':'')+'</div>').join('')
+    : '<div class="hint">No events marked yet for this animal.</div>';
+  ov.innerHTML='<div class="swBox">'+
+    '<div class="swHead"><b>&#9201; Run clock &middot; '+stateTxt+'</b><button class="btn sm ghost" style="width:auto;min-height:44px;font-size:16px" onclick="closeRunPanel()">Close</button></div>'+
+    '<div class="swBig" id="swBig">'+(el==null?'00:00:00':fmtClock(el))+'</div>'+
+    '<div class="swSub">'+startTxt+(App.runEnd?' &middot; stopped '+new Date(App.runEnd).toTimeString().slice(0,5):'')+(can?'':' &middot; <b>view only</b>')+'</div>'+
+    ctl+
+    '<div class="swSec"><h3>Mark an event'+(a?' &mdash; animal '+swEsc(a.id):'')+'</h3>'+
+      '<div class="hint" style="margin:0">One tap records the clock time and the elapsed time.'+(App.runStart?'':' (Start the clock first to record elapsed time.)')+'</div>'+
+      (a?'<div class="swMarks">'+labels.map((t,i)=>'<button class="swMark" '+dis+' onclick="swMark('+i+')">'+swEsc(t)+'</button>').join('')+'</div>'+
+        '<div class="swNote"><input id="swNoteTxt" placeholder="Other event (type, then Add)" '+dis+'><button class="swBtn" style="flex:0 0 110px;min-height:52px" '+dis+' onclick="swMarkNote()">Add</button></div>'+
+        '<div class="swUndo" id="swUndo"><span id="swUndoTxt"></span><span style="flex:1"></span><button class="swBtn warn" style="flex:0 0 auto;min-height:44px" onclick="swUndoLast()">Undo (<span id="swUndoLeft">10</span>)</button></div>'
+       :'<div class="hint">Select an animal first (Current tab).</div>')+
+      '<div class="swList">'+list+'</div></div>'+
+    (state!=='idle'?'<div class="swSec"><div class="swRow"><button class="swBtn warn" '+dis+' onclick="swReset()">Reset clock for a NEW animal</button></div><div class="hint" style="margin:0">Saved data and marks are not changed.</div></div>':'')+
+    '</div>';
+  window._swLabels=labels;
+  if(_swUndo) swShowUndo();
+}
+function _swSave(){ if(window.autosave) autosave(); }
+function swStartNow(){ if(!swCanEdit()) return; App.runStart=Date.now(); App.runEnd=null; logEvent('on-table',{at:new Date().toTimeString().slice(0,5)}); _swSave(); toast('Run clock started'); swRender(true); }
+function swStartAt(isChange){
+  if(!swCanEdit()) return;
+  const v=(document.getElementById('swAt')||{}).value||''; const m=v.match(/^(\d{1,2}):(\d{2})/);
+  if(!m){ toast('Pick a time'); return; }
+  const d=new Date(); d.setHours(+m[1],+m[2],0,0); if(d.getTime()>Date.now()+60000) d.setDate(d.getDate()-1);
+  if(isChange && !confirm('Change the start time to '+v+'?\n\nRows already saved keep the elapsed time they were stamped with.')) return;
+  App.runStart=d.getTime(); if(!isChange) App.runEnd=null;
+  logEvent('on-table',{at:v}); _swSave(); toast('Run clock counts from '+v); swRender(true);
+}
+function swStop(){ if(!swCanEdit()||!App.runStart||App.runEnd) return; App.runEnd=Date.now(); const el=fmtClock(App.runEnd-App.runStart); logEvent('run-stop',{at:el}); _swSave(); toast('Run clock stopped at '+el); swRender(true); }
+function swResume(){ if(!swCanEdit()) return; App.runEnd=null; logEvent('run-resume',{}); _swSave(); toast('Run clock resumed'); swRender(true); }
+function swReset(){
+  if(!swCanEdit()) return;
+  if(!confirm('Reset the run clock for a NEW ANIMAL?\n\nThe clock goes back to 00:00:00. Saved data and event marks are not changed.')) return;
+  App.runStart=null; App.runEnd=null; logEvent('run-reset',{}); _swSave(); toast('Run clock reset'); swRender(true);
+}
+function swAddMark(label){
+  if(!swCanEdit()) return;
+  const a=swActive(); if(!a){ toast('Select an animal first'); return; }
+  const now=new Date(); const id=now.getTime()+'-'+Math.random().toString(36).slice(2,6);
+  a.marks=a.marks||{};
+  a.marks[id]={at:now.toISOString(), clock:swHHMMSS(now), runMs:App.runStart?Math.max(0,(App.runEnd||now.getTime())-App.runStart):null, label:String(label).slice(0,120), by:(window.Sync&&Sync.name)||''};
+  logEvent('mark',{animal:a.id, at:swHHMMSS(now), label:String(label).slice(0,60)});
+  _swSave();
+  _swUndo={animal:a.id, id:id, label:label, until:Date.now()+10000};
+  swRender(true);
+}
+function swMark(i){ const t=(window._swLabels||[])[i]; if(t) swAddMark(t); }
+function swMarkNote(){ const el=document.getElementById('swNoteTxt'); const t=el&&el.value.trim(); if(!t){ toast('Type the event first'); return; } swAddMark(t); }
+function swShowUndo(){ const b=document.getElementById('swUndo'); if(!b||!_swUndo) return; b.style.display='flex'; const t=document.getElementById('swUndoTxt'); if(t) t.textContent='Marked: '+_swUndo.label; }
+function swClearUndo(){ _swUndo=null; const b=document.getElementById('swUndo'); if(b) b.style.display='none'; }
+function swUndoLast(){
+  if(!_swUndo) return; const a=(App.animals||[]).find(x=>x.id===_swUndo.animal);
+  if(a&&a.marks&&a.marks[_swUndo.id]){ delete a.marks[_swUndo.id]; logEvent('mark-undo',{animal:a.id,label:String(_swUndo.label).slice(0,60)}); _swSave(); toast('Mark removed'); }
+  swClearUndo(); swRender(true);
+}
+function swDeleteMark(id){
+  if(!swCanEdit()) return; const a=swActive(); if(!a||!a.marks||!a.marks[id]) return;
+  const m=a.marks[id]; if(!confirm('Delete this mark?\n\n'+(m.clock||'')+'  '+m.label)) return;
+  delete a.marks[id]; logEvent('mark-delete',{animal:a.id,label:String(m.label).slice(0,60),at:m.clock}); _swSave(); swRender(true);
+}
+Object.assign(window,{openRunPanel,closeRunPanel,swStartNow,swStartAt,swStop,swResume,swReset,swMark,swMarkNote,swUndoLast,swDeleteMark});
 
 /* ── Study Log tab ──────────────────────────────────────────────────
    Summary numbers for the study record (animals, values, OCR accuracy)
@@ -7377,7 +7485,7 @@ function renderStudyLog(){
     'clear-all-rows':'All rows cleared','delete-animal':'Animal deleted','on-table':'On-table time set',
     'rename-tp':'Timepoint renamed','move-row':'Row data moved','reorder-tp':'Timepoint repositioned',
     'death-from-sheet':'DEATH point from sheet photo','run-stop':'Run clock stopped','run-resume':'Run clock resumed',
-    'run-reset':'Run clock reset (new animal)'};
+    'run-reset':'Run clock reset (new animal)', 'mark':'Event marked', 'mark-undo':'Event mark undone', 'mark-delete':'Event mark deleted'};
   listEl.innerHTML = audit.slice().reverse().map(e=>{
     const parts=[];
     if(e.animal) parts.push(e.animal);
@@ -7388,6 +7496,7 @@ function renderStudyLog(){
     if(e.rows!=null) parts.push(e.rows+' rows');
     if(e.values!=null) parts.push(e.values+' values');
     if(e.removed!=null) parts.push(e.removed+' removed');
+    if(e.label) parts.push(e.label);
     if(e.at) parts.push('at '+e.at);
     if(e.from!=null&&e.to!=null) parts.push(e.from+' \u2192 '+e.to);
     if(e.runMin!=null) parts.push('+'+e.runMin+' min');
